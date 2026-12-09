@@ -147,6 +147,31 @@ void test_directory_reads_generation_config() {
     SEPPIA_TEST_NEAR(d.values.repeat_penalty, 1.2f, 1e-6);
 }
 
+void test_truncated_gguf_keeps_builtins() {
+    test::TempDir tmp("seppia_sampling_truncated");
+    const auto path = tmp.child("truncated.gguf");
+    test::GgufWriter w;
+    w.header(0, 3);
+    w.kv_f32("general.sampling.temp", 0.5f);
+    w.write_to(path);
+    const auto d = cli::sampling::load(path);
+    const Sampling builtin;
+    SEPPIA_TEST_EQ(d.origin, Origin::builtin);
+    SEPPIA_TEST_NEAR(d.values.temperature, builtin.temperature, 1e-6);
+}
+
+void test_generation_config_top_k_zero_is_off() {
+    test::TempDir tmp("seppia_sampling_dir_k0");
+    {
+        std::ofstream out(tmp.child("generation_config.json"));
+        out << R"({"top_k": 0, "top_p": 0.8})";
+    }
+    const auto d = cli::sampling::load(tmp.path());
+    SEPPIA_TEST_EQ(d.origin, Origin::generation_config);
+    SEPPIA_TEST_CHECK(!d.values.top_k.has_value());
+    SEPPIA_TEST_NEAR(d.values.top_p, 0.8f, 1e-6);
+}
+
 void test_describe_and_label() {
     Sampling s;
     s.top_p = 0.95f;
@@ -171,6 +196,8 @@ int main() {
         test_gguf_without_sampling_keys();
         test_gguf_detected_by_magic();
         test_directory_reads_generation_config();
+        test_truncated_gguf_keeps_builtins();
+        test_generation_config_top_k_zero_is_off();
         test_describe_and_label();
     });
 }

@@ -177,8 +177,6 @@ int serve(int argc, char** argv) {
                                   ap.given("--min-p") || ap.given("--presence-penalty") ||
                                   ap.given("--frequency-penalty") || ap.given("--repeat-penalty") ||
                                   ap.given("--repeat-last-n");
-        log::info("sampling defaults (" + std::string(sampling::label(model_sampling.origin)) +
-                  (cli_sampling ? " + CLI flags" : "") + "): " + sampling::describe(srv_opts.sampling));
         srv_opts.images.enabled = engine->has_vision();
         srv_opts.images.limits.max_tokens = f.image_max_tokens;
         srv_opts.images.limits.tile_px = engine->vision_tile_px();
@@ -235,6 +233,8 @@ int serve(int argc, char** argv) {
         } else if (!api_key.empty()) {
             log::info("API key required on /v1/* routes");
         }
+        log::info("sampling defaults (" + std::string(sampling::label(model_sampling.origin)) +
+                  (cli_sampling ? " + CLI flags" : "") + "): " + sampling::describe(srv_opts.sampling));
 
         bool listened = true;
         std::thread listener([&] {

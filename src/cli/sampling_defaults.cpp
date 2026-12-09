@@ -2,6 +2,7 @@
 
 #include "core/host/checkpoint.h"
 #include "core/host/gguf.h"
+#include "core/host/log.h"
 
 #include <nlohmann/json.hpp>
 
@@ -10,6 +11,7 @@
 #include <fstream>
 #include <limits>
 #include <optional>
+#include <stdexcept>
 
 namespace seppia::cli::sampling {
 namespace {
@@ -25,8 +27,7 @@ int clamp_int(int64_t v) noexcept {
                                                 std::numeric_limits<int>::max()));
 }
 
-bool read_gguf(const std::filesystem::path& path, Sampling& s) {
-    const gguf::File file(path);
+bool read_gguf_kv(const gguf::File& file, Sampling& s) {
     bool found = false;
     const auto read_f = [&](std::string_view key, double lo, double hi, float& dst, bool open_lo = false) {
         const std::optional<double> v = file.kv_f64(key);
@@ -49,6 +50,16 @@ bool read_gguf(const std::filesystem::path& path, Sampling& s) {
     return found;
 }
 
+bool read_gguf(const std::filesystem::path& path, Sampling& s) {
+    try {
+        const gguf::File file(path);
+        return read_gguf_kv(file, s);
+    } catch (const std::runtime_error& e) {
+        log::warn(std::string("cannot read GGUF sampling defaults: ") + e.what());
+        return false;
+    }
+}
+
 bool read_generation_config(const std::filesystem::path& dir, Sampling& s) {
     std::ifstream in(dir / "generation_config.json");
     if (!in) return false;
@@ -64,7 +75,7 @@ bool read_generation_config(const std::filesystem::path& dir, Sampling& s) {
         read_f("top_p", 0.0, 1.0, s.top_p, true);
         if (const auto it = cfg.find("top_k"); it != cfg.end() && it->is_number_integer()) {
             const int64_t k = it->get<int64_t>();
-            if (k > 0) s.top_k = clamp_int(k);
+            s.top_k = k > 0 ? std::optional<int>(clamp_int(k)) : std::nullopt;
         }
         read_f("min_p", 0.0, 1.0, s.min_p);
         read_f("presence_penalty", -2.0, 2.0, s.presence_penalty);
