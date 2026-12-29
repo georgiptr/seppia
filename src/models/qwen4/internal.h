@@ -739,6 +739,7 @@ class Model final : public models::Model {
     void commit_solo_non_gdn_deferred(int keep_tokens, int round_pos, bool compact_tree,
                                       bool need_dflash_taps, Stream s);
     void ensure_mega_rollback_arena();
+    void emit_mega_rollback_snapshot(const int64_t* pos_dev, int tree_m, Stream s) const;
     void snapshot_mega_rollback_state(int round_pos, int tree_m, Stream s);
     void rollback_mega_truncated_state(const seppia::kernels::TreeCommit& keep_commit, int keep_tokens,
                                        int raw_tokens, int round_pos, Stream s);

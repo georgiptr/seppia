@@ -182,7 +182,7 @@ class Qwen4Verify final : public models::ModelVerify {
     }
 
     spec::VerifyMode mode(const Sampling& sampling, bool has_modifiers, const spec::Drafter& d,
-                          int pos, int) override {
+                          int, int) override {
         const State& st = *rt_.state_;
         const Weights& w = *rt_.weights_;
         const seppia::kernels::head::SamplingParams sp = spec::to_sampling_params(sampling);
@@ -205,7 +205,7 @@ class Qwen4Verify final : public models::ModelVerify {
         const bool sealed_kv_wide_ready =
             !kv::is_sealed(st.kv.format) || st.kv.num_layers == 0 ||
             (rt_.slot0_block_table() != nullptr && st.has_solo_stash(st.gdn_stash_max_rows));
-        return plan_solo_verify_mode(SoloVerifyModeInput{
+        spec::VerifyMode vm = plan_solo_verify_mode(SoloVerifyModeInput{
             .supports_tree = supports_tree,
             .fast_greedy = fast_greedy,
             .fast_topk = fast_topk,
@@ -215,6 +215,8 @@ class Qwen4Verify final : public models::ModelVerify {
             .indexer_compress_ratio = rt_.model_.indexer_compress_ratio,
             .wants_sparse_qsa = rt_.wants_sparse_qsa(pos + k_max_decode_m),
         });
+        vm.allow_branching_tree = supports_tree;
+        return vm;
     }
 
     spec::VerifyStepOutcome verify_step(const spec::VerifyStepRequest& req,
@@ -380,7 +382,7 @@ class Qwen4Verify final : public models::ModelVerify {
                 is_mega ? nn::StepKind::solo_drafter_mega
                         : nn::StepKind::solo_verify_only,
                 tree_flags, 1, static_cast<uint8_t>(tree_ple_slot));
-            if (req.snap_mega_rollback) {
+            if (!is_mega && req.snap_mega_rollback) {
                 rt.snapshot_mega_rollback_state(req.pos, tree_m, stream);
             }
             const cuda::GraphOutcome replay =
@@ -424,6 +426,7 @@ class Qwen4Verify final : public models::ModelVerify {
             }
             cuda::sync_download(stream);
             st.step_io.in_flight = false;
+            outcome.stream_synced = true;
             const StepOutDev& out = *st.step_io.out_host();
             const int accepted = std::clamp(out.solo_out.accept.accepted, 0, tree_m - 1);
             outcome.accepted = accepted;
@@ -544,6 +547,7 @@ class Qwen4Verify final : public models::ModelVerify {
             }
             cuda::sync_download(stream);
             st.step_io.in_flight = false;
+            outcome.stream_synced = true;
             const StepOutDev& out = *st.step_io.out_host();
             next_tok = out.argmax_tokens[0];
             (void)spec::match_wide_slice(
@@ -573,6 +577,7 @@ class Qwen4Verify final : public models::ModelVerify {
                                        cudaMemcpyDeviceToHost, stream));
             cuda::sync_download(stream);
             st.step_io.in_flight = false;
+            outcome.stream_synced = true;
             accepted = std::clamp(st.host_accept_pinned->accepted, 0, k_draft);
             next_tok = st.host_accept_pinned->next;
             outcome.rng_counter_after = rng.counter;
@@ -623,6 +628,7 @@ class Qwen4Verify final : public models::ModelVerify {
                                        sizeof(nn::SlotError), cudaMemcpyDeviceToHost, stream));
             cuda::sync_download(stream);
             st.step_io.in_flight = false;
+            outcome.stream_synced = true;
             if (*st.host_solo_error_pinned != nn::SlotError::none) {
                 throw std::runtime_error("invalid_logits");
             }

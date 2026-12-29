@@ -174,6 +174,7 @@ struct VerifyStepOutcome {
     bool used_device_overlap = false;
     bool is_tree_actual = false;
     bool tree_meta_ready = false;
+    bool stream_synced = false;
     spec::TreeDraftMeta tree_meta{};
     spec::Proposal overlapped_prop{};
 };
