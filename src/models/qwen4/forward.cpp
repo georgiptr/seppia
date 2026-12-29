@@ -2133,7 +2133,8 @@ nn::Tensor<__nv_bfloat16> Model::run_gdn_layer(
                           shape, qkv_in, qkv_stride, lw.gdn.conv_w, a_ptr, b_ptr, lw.gdn.a_log,
                           lw.gdn.dt_bias, lw.gdn.a_is_neg_exp, rec_s, z_in, z_stride, lw.gdn.norm_w,
                           core_out.data, q8.qs, q8.ds, state_->gdn_norm_counters, tokens,
-                          deferred->tree_spec, banks, c.stream, ba_stride);
+                          deferred->tree_spec, banks, c.stream, ba_stride,
+                          !use_async_gdn_commit());
         }
         emit_attn_out(c, lw.gdn.out, core_out, out, out_q8, hc_write, nullptr, is_prefill);
         return out;

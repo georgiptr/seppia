@@ -256,6 +256,7 @@ class Qwen4Verify final : public models::ModelVerify {
             const nn::StepKey key = rt.make_step_key(
                 1, static_cast<uint8_t>(head_kind), nn::StepKind::linear_decode,
                 rt.current_step_flags(paged_slot0, rt.wants_sparse_qsa(req.pos + 1), false), 1);
+            rt.join_async_gdn_commit_if_needed(stream);
             const cuda::GraphOutcome replay =
                 rt.run_step_graph(key, rt.allow_staged_ple_graph());
             if (st.has_ple && !ple_uva) {
@@ -385,6 +386,7 @@ class Qwen4Verify final : public models::ModelVerify {
             if (!is_mega && req.snap_mega_rollback) {
                 rt.snapshot_mega_rollback_state(req.pos, tree_m, stream);
             }
+            rt.join_async_gdn_commit_if_needed(stream);
             const cuda::GraphOutcome replay =
                 rt.run_step_graph(key, rt.allow_staged_ple_graph());
             if (st.has_ple && !ple_uva) {
@@ -518,6 +520,7 @@ class Qwen4Verify final : public models::ModelVerify {
             d.supports_tree_mode() && req.path != spec::VerifyPath::wide &&
             req.path != spec::VerifyPath::cascade && m <= k_max_decode_m &&
             tree_linear_bucket > rem_ctx;
+        rt.join_async_gdn_commit_if_needed(stream);
         const cuda::GraphOutcome replay =
             rt.run_step_graph(verify_key, !tree_ctx_tail_eager && rt.allow_staged_ple_graph());
         if (need_taps && overlap_ctx_proj && rt.drafter_ != nullptr && st.dev_taps != nullptr) {
@@ -656,16 +659,19 @@ class Qwen4Verify final : public models::ModelVerify {
             rt.shift_slot_ple_prev(0, sc.batch_tokens);
             return;
         }
-        if (st.num_gdn > 0) {
+        const bool is_tree = spec::is_tree_path(sc.path);
+        const bool is_mega = (sc.path == spec::VerifyPath::mega);
+        const bool async_gdn = (st.num_gdn > 0) && rt.use_async_gdn_commit();
+        if (async_gdn) {
+            st.pending_gdn.reset();
+        } else if (st.num_gdn > 0) {
             st.pending_gdn.arm_solo(last_next_gdn_bank_, sc.tree_commit, sc.round_pos);
         } else {
             st.pending_gdn.reset();
         }
 
-        const bool is_tree = spec::is_tree_path(sc.path);
-        const bool is_mega = (sc.path == spec::VerifyPath::mega);
         if (!is_mega) {
-            if (is_tree) {
+            if (is_tree || async_gdn) {
                 upload_flush_staged(st, st.host_flush_tree_commit_pinned, st.dev_flush_tree_commit,
                                     sc.tree_commit, stream);
             }
@@ -685,6 +691,40 @@ class Qwen4Verify final : public models::ModelVerify {
                                              sc.round_pos, stream);
         }
 
+        if (async_gdn) {
+            const seppia::kernels::TreeCommit* commit_ptr = nullptr;
+            if (is_mega && !sc.truncated) {
+                commit_ptr = &st.step_out_dev->tree_commit;
+            } else if (is_mega && sc.truncated) {
+                if (st.flush_gdn_h2d_in_flight && st.ev_flush_gdn_h2d_done) {
+                    cuda::sync_stage(st.ev_flush_gdn_h2d_done);
+                    st.flush_gdn_h2d_in_flight = false;
+                }
+                *st.host_flush_tree_commit_pinned = sc.tree_commit;
+                CUDA_CHECK(cudaMemcpyAsync(st.dev_flush_tree_commit,
+                                           st.host_flush_tree_commit_pinned,
+                                           sizeof(seppia::kernels::TreeCommit),
+                                           cudaMemcpyHostToDevice, stream));
+                if (st.ev_flush_gdn_h2d_done) {
+                    st.ev_flush_gdn_h2d_done.record(stream);
+                    st.flush_gdn_h2d_in_flight = true;
+                }
+                commit_ptr = st.dev_flush_tree_commit;
+            } else {
+                commit_ptr = st.dev_flush_tree_commit;
+            }
+            const seppia::kernels::gdn::HeadMap head_map = first_gdn_head_map(*rt.weights_);
+            const seppia::kernels::gdn::Shape shape = make_gdn_shape(
+                rt.model_, st.gdn_rec.size(), rt.cfg_.facts.l2_bytes, head_map, 1,
+                rt.cfg_.profile.precision.paths.l2_persist_state);
+            st.ev_gdn_commit_fork.record(stream);
+            st.ev_gdn_commit_fork.wait(st.aux_stream.get());
+            seppia::kernels::gdn::commit_all_layers(shape, st.dev_gdn_commit_descs[0], st.num_gdn,
+                                                    commit_ptr, 0, st.aux_stream.get());
+            st.ev_gdn_commit_done.record(st.aux_stream.get());
+            st.gdn_commit_in_flight = true;
+        }
+
         rt.shift_slot_ple_prev(0, sc.batch_tokens);
         if (last_tree_ctx_preproj_) {
             const uint16_t* const taps = taps_ptr();
@@ -696,7 +736,11 @@ class Qwen4Verify final : public models::ModelVerify {
             }
         }
         if (sc.is_terminal) {
-            rt.flush_pending_gdn_if_needed(stream);
+            if (async_gdn) {
+                rt.join_async_gdn_commit_if_needed(stream);
+            } else {
+                rt.flush_pending_gdn_if_needed(stream);
+            }
         }
     }
 
