@@ -675,7 +675,11 @@ __device__ __forceinline__ void swiglu_k_pass(const uint8_t* __restrict__ tp,
 }
 
 template <weights::QuantFormat Fmt, int BT, bool IsM1, l2::Evict Evict>
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ < 890
+__global__ void __launch_bounds__(256)
+#else
 __global__ void __launch_bounds__(256, (BT >= 2 ? 2 : 3))
+#endif
 s8tc_swiglu_q8_kernel(const uint8_t* __restrict__ w_gate_tiles,
                       const uint8_t* __restrict__ w_up_tiles, const int32_t* __restrict__ q8_qs,
                       const float2* __restrict__ q8_ds, float* __restrict__ split_partial,

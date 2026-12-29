@@ -1913,8 +1913,8 @@ void Model::run_ple_layer(nn::Ctx& c, const LayerWeights& lw,
     auto key = run_linear_bf16_prepared(c, lw.ple.key, ple_emb, q8_ple, &qx_ple, 0, is_prefill);
     auto val = run_linear_bf16_prepared(c, lw.ple.value, ple_emb, q8_ple, &qx_ple, 0, is_prefill);
     auto query = c.alloc<__nv_bfloat16>(tokens, hc_dim);
-    auto gated = c.alloc<__nv_bfloat16>(tokens, hc_dim);
-    auto gated_norm = c.alloc<__nv_bfloat16>(tokens, hc_dim);
+    auto gated = key;
+    auto gated_norm = query;
     if (c.is_measuring()) return;
 
     kernels::grouped_rms_norm_bf16(key.data, lw.ple.norm_key, key.data, tokens, hc_count, hidden,
