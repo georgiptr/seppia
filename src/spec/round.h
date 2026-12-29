@@ -303,7 +303,9 @@ struct WideVerifyConfig {
         const int min_cap = out_raw_tokens != nullptr ? max_decode_m : min_wide_draft_tokens;
         if (cap < min_cap) return 0;
         int raw = drafter.wide_draft_tokens(draft_out.first(static_cast<std::size_t>(cap)),
-                                            allow_sampled ? 0.0f : temperature);
+                                            (allow_sampled && temperature > 0.0f)
+                                                ? -temperature
+                                                : (allow_sampled ? 0.0f : temperature));
         if (constraint != nullptr && raw > 0) {
             raw = clip_constrained_draft(
                 constraint,
