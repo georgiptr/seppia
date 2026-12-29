@@ -1011,8 +1011,9 @@ void launch_s8tc_gated_mix_fmt(const weights::Dense& w, int m, const int32_t* q8
     const bool pdl = (m <= k_max_batch_decode_m) && use_pdl;
     const int eff_sms = std::max(1, sms);
     int split_s = 1;
+    const bool want_split_s4 = use_pdl ? (eff_sms > n_qblk) : (eff_sms >= 2 * n_qblk);
     if (m <= k_max_batch_decode_m && split_partial != nullptr && split_done != nullptr &&
-        n_qblk <= k_q8_done_max_tiles && n_blks == 8 && eff_sms > n_qblk) {
+        n_qblk <= k_q8_done_max_tiles && n_blks == 8 && want_split_s4) {
         const std::size_t need = static_cast<std::size_t>(n_qblk) * 4u *
                                  static_cast<std::size_t>(k_max_batch_decode_m) * 32u;
         if (need <= k_q8_partial_floats) split_s = 4;
@@ -1206,12 +1207,13 @@ void s8tc_silu_q8_fused(const weights::Dense& w, int m, const int32_t* q8_qs, co
                  "dense::s8tc_silu_q8_fused: invalid split scratch or row_pairs");
     const int max_partial_tiles = static_cast<int>(
         k_q8_partial_floats / (static_cast<std::size_t>(k_max_batch_decode_m) * 16u));
+    const int min_k_div = use_pdl ? 16 : 8;
     const int max_sk =
-        std::min({16, std::max(1, n_blks / 16), std::max(1, max_partial_tiles / n_tiles)});
-    const int target_ctas = eff_sms * 3;
+        std::min({16, std::max(1, n_blks / min_k_div), std::max(1, max_partial_tiles / n_tiles)});
+    const int target_ctas = use_pdl ? (eff_sms * 3) : (eff_sms * 2);
     int split_k = pick_s8tc_split_k(n_tiles, n_blks, max_sk, target_ctas);
     if (split_k == 1 && max_sk >= 2) split_k = 2;
-    const bool use_16w = ((n_blks / split_k) >= 16) && (n_tiles * split_k <= eff_sms * 3);
+    const bool use_16w = use_pdl && ((n_blks / split_k) >= 16) && (n_tiles * split_k <= eff_sms * 3);
     SEPPIA_CHECK(static_cast<std::size_t>(n_tiles) * static_cast<std::size_t>(split_k) *
                          static_cast<std::size_t>(m) * 16u <=
                      k_q8_partial_floats,
