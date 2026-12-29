@@ -57,6 +57,7 @@ struct Preference {
     std::size_t tier_order = 0;
     std::size_t upgrade_order = 0;
     std::array<int, 7> protected_work{};
+    int prefill_chunk_tokens = 0;
     bool uses_kv_resident = false;
     bool has_pinned_host_table = false;
     bool has_compact_drafter = false;

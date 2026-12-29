@@ -965,6 +965,7 @@ struct ChoiceRank {
     bool allows_direct_dispatch = true;
     bool has_compact_drafter = false;
     bool has_vram_codebooks = false;
+    int prefill_chunk_tokens = 0;
     std::size_t working_set_order = 0;
     std::size_t resident_experts = 0;
     int min_cached_slots = 0;
@@ -997,6 +998,9 @@ constexpr int compare_choice_rank(const ChoiceRank& a, const ChoiceRank& b) noex
     if (a.has_vram_codebooks != b.has_vram_codebooks) {
         return a.has_vram_codebooks ? 1 : -1;
     }
+    if (a.prefill_chunk_tokens != b.prefill_chunk_tokens) {
+        return a.prefill_chunk_tokens > b.prefill_chunk_tokens ? 1 : -1;
+    }
     if (a.working_set_order != b.working_set_order) {
         return a.working_set_order < b.working_set_order ? 1 : -1;
     }
@@ -1027,6 +1031,7 @@ struct ChoiceUpperBound {
     bool can_allow_direct_dispatch = true;
     bool can_have_compact_drafter = true;
     bool can_have_vram_codebooks = true;
+    int max_prefill_chunk_tokens = 2147483647;
     std::size_t min_working_set_order = 0;
     std::size_t max_resident_experts = k_size_max;
     int max_min_cached_slots = 2147483647;
@@ -1072,6 +1077,9 @@ constexpr bool can_outrank(const ChoiceUpperBound& ub, const ChoiceRank& winner)
     }
     if (ub.can_have_vram_codebooks != winner.has_vram_codebooks) {
         return ub.can_have_vram_codebooks;
+    }
+    if (ub.max_prefill_chunk_tokens != winner.prefill_chunk_tokens) {
+        return ub.max_prefill_chunk_tokens > winner.prefill_chunk_tokens;
     }
     if (ub.min_working_set_order != winner.working_set_order) {
         return ub.min_working_set_order < winner.working_set_order;
