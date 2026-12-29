@@ -777,6 +777,8 @@ struct Planner {
         choice.id.extension = checked::narrow<uint64_t>(prefix_slots);
         const bool has_pinned_host_table =
             footprint.aux_mmap_bytes > 0 && policy.ple_io == PleIoPreference::ram;
+        const bool has_compact_drafter = draft != nullptr && draft->compact_tier >= 0;
+        const bool has_vram_codebooks = draft != nullptr && !draft->host_codebooks;
         const bool downgraded_host_table_mmap =
             footprint.aux_mmap_bytes > 0 && request.ple_io == PleIoPreference::auto_pick &&
             policy.ple_io == PleIoPreference::mmap;
@@ -797,6 +799,8 @@ struct Planner {
             .protected_work = {},
             .uses_kv_resident = uses_kv_resident,
             .has_pinned_host_table = has_pinned_host_table,
+            .has_compact_drafter = has_compact_drafter,
+            .has_vram_codebooks = has_vram_codebooks,
             .downgraded_host_table_mmap = downgraded_host_table_mmap,
             .allows_direct_dispatch = true,
             .vision_order = policy.vision_order,
@@ -1320,6 +1324,10 @@ struct Planner {
             bound.can_have_pinned_host_table =
                 footprint.aux_mmap_bytes > 0 && spec.variant.ple_io == PleIoPreference::ram;
             bound.can_allow_direct_dispatch = true;
+            bound.can_have_compact_drafter =
+                spec.variant.drafter != nullptr && spec.variant.drafter->compact_tier >= 0;
+            bound.can_have_vram_codebooks =
+                spec.variant.drafter != nullptr && !spec.variant.drafter->host_codebooks;
             bound.must_use_kv_resident = is_resident;
             bound.min_working_set_order = spec.variant.working_set_order;
             bound.max_resident_experts = total_moe_experts;
