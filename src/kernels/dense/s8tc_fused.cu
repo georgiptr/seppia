@@ -676,7 +676,7 @@ __device__ __forceinline__ void swiglu_k_pass(const uint8_t* __restrict__ tp,
 
 template <weights::QuantFormat Fmt, int BT, bool IsM1, l2::Evict Evict>
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ < 890
-__global__ void __launch_bounds__(256)
+__global__ void __launch_bounds__(256, (BT >= 2 ? 2 : 1))
 #else
 __global__ void __launch_bounds__(256, (BT >= 2 ? 2 : 3))
 #endif
