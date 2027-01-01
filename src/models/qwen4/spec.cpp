@@ -182,7 +182,7 @@ class Qwen4Verify final : public models::ModelVerify {
     }
 
     spec::VerifyMode mode(const Sampling& sampling, bool has_modifiers, const spec::Drafter& d,
-                          int, int) override {
+                          int pos, int) override {
         const State& st = *rt_.state_;
         const Weights& w = *rt_.weights_;
         const seppia::kernels::head::SamplingParams sp = spec::to_sampling_params(sampling);
